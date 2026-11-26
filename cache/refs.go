@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -1884,7 +1885,7 @@ func (sm *sharableMountable) Mount() (_ []mount.Mount, _ func() error, retErr er
 			}
 		}()
 
-		if !slices.ContainsFunc(mounts, overlay.IsOverlayMountType) {
+		if !slices.ContainsFunc(mounts, overlay.IsOverlayMountType) || runtime.GOOS == "android" {
 			// Don't need temporary mount wrapper for non-overlayfs mounts
 			return mounts, release, nil
 		}

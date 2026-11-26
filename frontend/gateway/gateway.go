@@ -1010,14 +1010,21 @@ func (lbf *llbBridgeForwarder) getMount(ctx context.Context, id string, ref cach
 	return mounter.Mount()
 }
 
+func (lbf *llbBridgeForwarder) getRefMounts(ctx context.Context, ref cache.ImmutableRef) ([]mount.Mount, func() error, error) {
+	if ref == nil {
+		return nil, func() error { return nil }, nil
+	}
+	mountable, err := ref.Mount(ctx, true, session.NewGroup(lbf.sid))
+	if err != nil {
+		return nil, nil, err
+	}
+	return mountable.Mount()
+}
+
 func (lbf *llbBridgeForwarder) ReadFile(ctx context.Context, req *pb.ReadFileRequest) (*pb.ReadFileResponse, error) {
 	ctx = tracing.ContextWithSpanFromContext(ctx, lbf.callCtx)
 
 	ref, err := lbf.getImmutableRef(ctx, req.Ref)
-	if err != nil {
-		return nil, err
-	}
-	root, err := lbf.getMount(ctx, req.Ref, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -1032,7 +1039,26 @@ func (lbf *llbBridgeForwarder) ReadFile(ctx context.Context, req *pb.ReadFileReq
 		}
 	}
 
-	dt, err := cacheutil.ReadFile(ctx, root, newReq, defaults.DefaultMaxSendMsgSize)
+	var dt []byte
+	if mr := cacheutil.GetMountReader(); mr != nil {
+		mounts, release, err := lbf.getRefMounts(ctx, ref)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		dt, err = mr.ReadFile(ctx, mounts, newReq, defaults.DefaultMaxSendMsgSize)
+		if err != nil {
+			return nil, lbf.wrapSolveError(err)
+		}
+		return &pb.ReadFileResponse{Data: dt}, nil
+	}
+
+	root, err := lbf.getMount(ctx, req.Ref, ref)
+	if err != nil {
+		return nil, err
+	}
+
+	dt, err = cacheutil.ReadFile(ctx, root, newReq, defaults.DefaultMaxSendMsgSize)
 	if err != nil {
 		return nil, lbf.wrapSolveError(err)
 	}
@@ -1047,14 +1073,28 @@ func (lbf *llbBridgeForwarder) ReadDir(ctx context.Context, req *pb.ReadDirReque
 	if err != nil {
 		return nil, err
 	}
-	root, err := lbf.getMount(ctx, req.Ref, ref)
-	if err != nil {
-		return nil, err
-	}
 
 	newReq := cacheutil.ReadDirRequest{
 		Path:           req.DirPath,
 		IncludePattern: req.IncludePattern,
+	}
+
+	if mr := cacheutil.GetMountReader(); mr != nil {
+		mounts, release, err := lbf.getRefMounts(ctx, ref)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		entries, err := mr.ReadDir(ctx, mounts, newReq)
+		if err != nil {
+			return nil, lbf.wrapSolveError(err)
+		}
+		return &pb.ReadDirResponse{Entries: entries}, nil
+	}
+
+	root, err := lbf.getMount(ctx, req.Ref, ref)
+	if err != nil {
+		return nil, err
 	}
 
 	entries, err := cacheutil.ReadDir(ctx, root, newReq)
@@ -1072,6 +1112,20 @@ func (lbf *llbBridgeForwarder) StatFile(ctx context.Context, req *pb.StatFileReq
 	if err != nil {
 		return nil, err
 	}
+
+	if mr := cacheutil.GetMountReader(); mr != nil {
+		mounts, release, err := lbf.getRefMounts(ctx, ref)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		st, err := mr.StatFile(ctx, mounts, req.Path)
+		if err != nil {
+			return nil, err
+		}
+		return &pb.StatFileResponse{Stat: st}, nil
+	}
+
 	root, err := lbf.getMount(ctx, req.Ref, ref)
 	if err != nil {
 		return nil, err

@@ -111,6 +111,9 @@ func (cm *cacheManager) Checksum(ctx context.Context, ref cache.ImmutableRef, p 
 		}
 		return "", errors.Errorf("%s: no such file or directory", p)
 	}
+	if fn := androidChecksummer(); fn != nil {
+		return fn(ctx, ref, p, opts, s)
+	}
 	cc, err := cm.GetCacheContext(ctx, ensureOriginMetadata(ref))
 	if err != nil {
 		return "", nil
