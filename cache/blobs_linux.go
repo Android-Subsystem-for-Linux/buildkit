@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux && !android
 
 package cache
 
@@ -20,6 +20,8 @@ import (
 )
 
 var emptyDesc = ocispecs.Descriptor{}
+
+func overlayDiffSupported() bool { return true }
 
 // computeOverlayBlob provides overlayfs-specialized method to compute
 // diff between lower and upper snapshot. If the passed mounts cannot
