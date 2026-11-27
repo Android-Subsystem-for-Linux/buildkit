@@ -174,7 +174,7 @@ func computeBlobChain(ctx context.Context, sr *immutableRef, createIfNeeded bool
 						return nil, errors.Wrapf(err, "invalid boolean in BUILDKIT_DEBUG_FORCE_OVERLAY_DIFF")
 					}
 					fallback = false // prohibit fallback on debug
-				} else if !isTypeWindows(sr) {
+				} else if !isTypeWindows(sr) && overlayDiffSupported() {
 					enableOverlay, fallback = true, true
 					switch sr.cm.Snapshotter.Name() {
 					case "overlayfs", "stargz":
