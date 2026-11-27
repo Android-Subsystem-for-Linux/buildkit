@@ -5,6 +5,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
+	"syscall"
 
 	"github.com/moby/buildkit/session"
 	"github.com/pkg/errors"
@@ -87,7 +89,7 @@ func MountSSHSocket(ctx context.Context, c session.Caller, opt SocketOpt) (sockP
 		return "", nil, errors.WithStack(err)
 	}
 
-	if err := os.Chown(sockPath, opt.UID, opt.GID); err != nil {
+	if err := os.Chown(sockPath, opt.UID, opt.GID); err != nil && (runtime.GOOS != "android" || !errors.Is(err, syscall.EPERM)) {
 		l.Close()
 		return "", nil, errors.WithStack(err)
 	}
