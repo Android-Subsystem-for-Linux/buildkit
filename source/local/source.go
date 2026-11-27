@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -297,6 +299,13 @@ func (ls *localSourceHandler) snapshot(ctx context.Context, caller session.Calle
 			}
 			stat.Uid = uint32(uid)
 			stat.Gid = uint32(gid)
+			return true
+		}
+	} else if runtime.GOOS == "android" {
+		euid, egid := uint32(os.Geteuid()), uint32(os.Getegid())
+		opt.Filter = func(_ string, stat *fstypes.Stat) bool {
+			stat.Uid = euid
+			stat.Gid = egid
 			return true
 		}
 	}

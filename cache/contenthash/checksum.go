@@ -204,6 +204,7 @@ func (md cacheMetadata) SetContentHash(dt []byte) error {
 type mount struct {
 	mountable cache.Mountable
 	mountPath string
+	view      SnapshotFS
 	unmount   func() error
 	session   session.Group
 }
@@ -230,11 +231,12 @@ func (m *mount) mount(ctx context.Context) (string, error) {
 }
 
 func (m *mount) clean() error {
-	if m.mountPath != "" {
+	if m.mountPath != "" || m.view != nil {
 		if err := m.unmount(); err != nil {
 			return err
 		}
 		m.mountPath = ""
+		m.view = nil
 	}
 	return nil
 }
@@ -931,6 +933,14 @@ func (cc *cacheContext) checksum(ctx context.Context, root *iradix.Node[*CacheRe
 	default:
 		p := convertKeyToPath(bytes.TrimSuffix(k, []byte{0}))
 
+		if opener := androidMountOpener(); opener != nil {
+			dgst, err = prepareDigestView(ctx, m, p, opener)
+			if err != nil {
+				return nil, false, err
+			}
+			break
+		}
+
 		target, err := m.mount(ctx)
 		if err != nil {
 			return nil, false, err
@@ -1036,6 +1046,9 @@ var (
 )
 
 func (cc *cacheContext) scanPath(ctx context.Context, m *mount, p string, followTrailing bool) (retErr error) {
+	if opener := androidMountOpener(); opener != nil {
+		return cc.scanPathView(ctx, m, p, followTrailing, opener)
+	}
 	p = path.Join("/", p)
 
 	mp, err := m.mount(ctx)
