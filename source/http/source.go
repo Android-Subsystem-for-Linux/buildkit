@@ -15,9 +15,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/moby/buildkit/cache"
@@ -841,7 +843,7 @@ func (hs *httpSourceHandler) save(ctx context.Context, resp *http.Response, s se
 	}
 
 	if gid != 0 || uid != 0 {
-		if err := root.Chown(name, uid, gid); err != nil {
+		if err := root.Chown(name, uid, gid); err != nil && (runtime.GOOS != "android" || !errors.Is(err, syscall.EPERM)) {
 			return nil, "", err
 		}
 	}

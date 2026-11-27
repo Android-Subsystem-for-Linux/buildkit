@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
+	"syscall"
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
@@ -212,7 +214,7 @@ func (p *puller) Snapshot(ctx context.Context, jobCtx solver.JobContext) (ir cac
 		}
 	}
 	if gid != 0 || uid != 0 {
-		if err := root.Chown(fn, uid, gid); err != nil {
+		if err := root.Chown(fn, uid, gid); err != nil && (runtime.GOOS != "android" || !errors.Is(err, syscall.EPERM)) {
 			return nil, err
 		}
 	}

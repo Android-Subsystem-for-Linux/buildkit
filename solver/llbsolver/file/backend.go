@@ -348,6 +348,9 @@ type Backend struct {
 }
 
 func (fb *Backend) Mkdir(ctx context.Context, m, user, group fileoptypes.Mount, action *pb.FileActionMkDir) error {
+	if b := androidBackend(); b != nil {
+		return b.Mkdir(ctx, m, user, group, action)
+	}
 	mnt, ok := m.(*Mount)
 	if !ok {
 		return errors.Errorf("invalid mount type %T", m)
@@ -369,6 +372,9 @@ func (fb *Backend) Mkdir(ctx context.Context, m, user, group fileoptypes.Mount, 
 }
 
 func (fb *Backend) Mkfile(ctx context.Context, m, user, group fileoptypes.Mount, action *pb.FileActionMkFile) error {
+	if b := androidBackend(); b != nil {
+		return b.Mkfile(ctx, m, user, group, action)
+	}
 	mnt, ok := m.(*Mount)
 	if !ok {
 		return errors.Errorf("invalid mount type %T", m)
@@ -390,6 +396,9 @@ func (fb *Backend) Mkfile(ctx context.Context, m, user, group fileoptypes.Mount,
 }
 
 func (fb *Backend) Symlink(ctx context.Context, m, user, group fileoptypes.Mount, action *pb.FileActionSymlink) error {
+	if b := androidBackend(); b != nil {
+		return b.Symlink(ctx, m, user, group, action)
+	}
 	mnt, ok := m.(*Mount)
 	if !ok {
 		return errors.Errorf("invalid mount type %T", m)
@@ -411,6 +420,9 @@ func (fb *Backend) Symlink(ctx context.Context, m, user, group fileoptypes.Mount
 }
 
 func (fb *Backend) Rm(ctx context.Context, m fileoptypes.Mount, action *pb.FileActionRm) error {
+	if b := androidBackend(); b != nil {
+		return b.Rm(ctx, m, action)
+	}
 	mnt, ok := m.(*Mount)
 	if !ok {
 		return errors.Errorf("invalid mount type %T", m)
@@ -427,6 +439,9 @@ func (fb *Backend) Rm(ctx context.Context, m fileoptypes.Mount, action *pb.FileA
 }
 
 func (fb *Backend) Copy(ctx context.Context, m1, m2, user, group fileoptypes.Mount, action *pb.FileActionCopy) error {
+	if b := androidBackend(); b != nil {
+		return b.Copy(ctx, m1, m2, user, group, action)
+	}
 	mnt1, ok := m1.(*Mount)
 	if !ok {
 		return errors.Errorf("invalid mount type %T", m1)

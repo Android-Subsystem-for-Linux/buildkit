@@ -174,7 +174,7 @@ func computeBlobChain(ctx context.Context, sr *immutableRef, createIfNeeded bool
 						return nil, errors.Wrapf(err, "invalid boolean in BUILDKIT_DEBUG_FORCE_OVERLAY_DIFF")
 					}
 					fallback = false // prohibit fallback on debug
-				} else if !isTypeWindows(sr) {
+				} else if !isTypeWindows(sr) && overlayDiffSupported() {
 					enableOverlay, fallback = true, true
 					switch sr.cm.Snapshotter.Name() {
 					case "overlayfs", "stargz":
@@ -229,7 +229,7 @@ func computeBlobChain(ctx context.Context, sr *immutableRef, createIfNeeded bool
 					}
 				}
 
-				if desc.Digest == "" && !isTypeWindows(sr) && comp.Type.NeedsComputeDiffBySelf(comp) {
+				if desc.Digest == "" && !isTypeWindows(sr) && overlayDiffSupported() && comp.Type.NeedsComputeDiffBySelf(comp) {
 					// These compression types aren't supported by containerd differ. So try to compute diff on buildkit side.
 					// This case can be happen on containerd worker + non-overlayfs snapshotter (e.g. native).
 					// See also: https://github.com/containerd/containerd/issues/4263
@@ -247,15 +247,19 @@ func computeBlobChain(ctx context.Context, sr *immutableRef, createIfNeeded bool
 				}
 
 				if desc.Digest == "" {
-					desc, err = compareWithRetry(ctx, sr.cm.Differ, lower, upper, func() []diff.Opt {
-						compressorFunc, attemptFinalize := comp.Type.Compress(ctx, comp)
-						finalize = attemptFinalize
-						return []diff.Opt{
-							diff.WithMediaType(mediaType),
-							diff.WithReference(ref),
-							diff.WithCompressor(compressorFunc),
-						}
-					})
+					if !isTypeWindows(sr) && !overlayDiffSupported() && comp.Type.NeedsComputeDiffBySelf(comp) && (comp.Level != nil || comp.Type != compression.Zstd) {
+						desc, err = sr.computeDiffAndConvert(ctx, lower, upper, ref, comp)
+					} else {
+						desc, err = compareWithRetry(ctx, sr.cm.Differ, lower, upper, func() []diff.Opt {
+							compressorFunc, attemptFinalize := comp.Type.Compress(ctx, comp)
+							finalize = attemptFinalize
+							return []diff.Opt{
+								diff.WithMediaType(mediaType),
+								diff.WithReference(ref),
+								diff.WithCompressor(compressorFunc),
+							}
+						})
+					}
 					if err != nil {
 						return nil, err
 					}
@@ -631,6 +635,37 @@ type openWriterStore struct {
 
 func (s openWriterStore) Writer(ctx context.Context, opts ...content.WriterOpt) (content.Writer, error) {
 	return content.OpenWriter(ctx, s.Store, opts...)
+}
+
+func (sr *immutableRef) computeDiffAndConvert(ctx context.Context, lower, upper []mount.Mount, ref string, comp compression.Config) (ocispecs.Descriptor, error) {
+	tmpLease, tmpCtx, err := leaseutil.NewLease(ctx, sr.cm.LeaseManager, leaseutil.MakeTemporary)
+	if err != nil {
+		return ocispecs.Descriptor{}, err
+	}
+	defer tmpLease.Discard(ctx)
+
+	rawDesc, err := compareWithRetry(tmpCtx, sr.cm.Differ, lower, upper, func() []diff.Opt {
+		return []diff.Opt{
+			diff.WithMediaType(ocispecs.MediaTypeImageLayer),
+			diff.WithReference(ref + "-uncompressed"),
+		}
+	})
+	if err != nil {
+		return ocispecs.Descriptor{}, err
+	}
+
+	layerConvertFunc, err := converter.New(ctx, sr.cm.ContentStore, rawDesc, comp)
+	if err != nil {
+		return ocispecs.Descriptor{}, err
+	}
+	if layerConvertFunc == nil {
+		return rawDesc, nil
+	}
+	converted, err := layerConvertFunc(ctx, sr.cm.ContentStore, rawDesc)
+	if err != nil {
+		return ocispecs.Descriptor{}, errors.Wrapf(err, "failed to convert")
+	}
+	return *converted, nil
 }
 
 func compareWithRetry(ctx context.Context, comparer diff.Comparer, lower, upper []mount.Mount, opts func() []diff.Opt) (ocispecs.Descriptor, error) {

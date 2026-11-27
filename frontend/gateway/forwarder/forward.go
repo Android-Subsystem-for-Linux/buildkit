@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/containerd/containerd/v2/core/mount"
 	"github.com/containerd/containerd/v2/defaults"
 	cacheutil "github.com/moby/buildkit/cache/util"
 	"github.com/moby/buildkit/client/llb"
@@ -471,11 +472,26 @@ func (r *ref) Evaluate(ctx context.Context) error {
 	return nil
 }
 
-func (r *ref) ReadFile(ctx context.Context, req client.ReadRequest) ([]byte, error) {
-	root, err := r.getMount(ctx)
+func (r *ref) getMounts(ctx context.Context) ([]mount.Mount, func() error, error) {
+	rr, err := r.resultProxy.Result(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, r.c.wrapSolveError(err)
 	}
+	wref, ok := rr.Sys().(*worker.WorkerRef)
+	if !ok {
+		return nil, nil, errors.Errorf("invalid ref: %T", rr.Sys())
+	}
+	if wref.ImmutableRef == nil {
+		return nil, func() error { return nil }, nil
+	}
+	mountable, err := wref.ImmutableRef.Mount(ctx, true, r.session)
+	if err != nil {
+		return nil, nil, err
+	}
+	return mountable.Mount()
+}
+
+func (r *ref) ReadFile(ctx context.Context, req client.ReadRequest) ([]byte, error) {
 	newReq := cacheutil.ReadRequest{
 		Filename: req.Filename,
 	}
@@ -485,22 +501,50 @@ func (r *ref) ReadFile(ctx context.Context, req client.ReadRequest) ([]byte, err
 			Length: r.Length,
 		}
 	}
-	return cacheutil.ReadFile(ctx, root, newReq, defaults.DefaultMaxSendMsgSize)
-}
-
-func (r *ref) ReadDir(ctx context.Context, req client.ReadDirRequest) ([]*fstypes.Stat, error) {
+	if mr := cacheutil.GetMountReader(); mr != nil {
+		mounts, release, err := r.getMounts(ctx)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		return mr.ReadFile(ctx, mounts, newReq, defaults.DefaultMaxSendMsgSize)
+	}
 	root, err := r.getMount(ctx)
 	if err != nil {
 		return nil, err
 	}
+	return cacheutil.ReadFile(ctx, root, newReq, defaults.DefaultMaxSendMsgSize)
+}
+
+func (r *ref) ReadDir(ctx context.Context, req client.ReadDirRequest) ([]*fstypes.Stat, error) {
 	newReq := cacheutil.ReadDirRequest{
 		Path:           req.Path,
 		IncludePattern: req.IncludePattern,
+	}
+	if mr := cacheutil.GetMountReader(); mr != nil {
+		mounts, release, err := r.getMounts(ctx)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		return mr.ReadDir(ctx, mounts, newReq)
+	}
+	root, err := r.getMount(ctx)
+	if err != nil {
+		return nil, err
 	}
 	return cacheutil.ReadDir(ctx, root, newReq)
 }
 
 func (r *ref) StatFile(ctx context.Context, req client.StatRequest) (*fstypes.Stat, error) {
+	if mr := cacheutil.GetMountReader(); mr != nil {
+		mounts, release, err := r.getMounts(ctx)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		return mr.StatFile(ctx, mounts, req.Path)
+	}
 	root, err := r.getMount(ctx)
 	if err != nil {
 		return nil, err
