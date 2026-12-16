@@ -35,7 +35,7 @@ func (sm *secretMountInstance) Mount() ([]mount.Mount, func() error, error) {
 		_ = cleanup()
 		return nil, nil, err
 	}
-	if err := os.Chmod(fp, os.FileMode(sm.sm.mount.SecretOpt.Mode&0o777)); err != nil {
+	if err := os.Chmod(fp, os.FileMode(sm.sm.mount.SecretOpt.Mode&0o777)|0o400); err != nil {
 		_ = cleanup()
 		return nil, nil, err
 	}
